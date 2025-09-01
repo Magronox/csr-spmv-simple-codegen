@@ -7,7 +7,7 @@ from scipy.io import mmread
 import glob
 import csv
 
-CFLAGS = ["-O3", "-march=native", "-funroll-all-loops", "-mprefer-vector-width=512", "-mavx", "-ffast-math"]
+CFLAGS = ["-O3", "-march=native", "-funroll-all-loops", "-mprefer-vector-width=512", "-mavx", "-ffast-math", "-I/home/min/a/das160/papi-install/include"]
 
 # Global variable to store timing results
 timing_results = []
@@ -539,5 +539,5 @@ if __name__ == "__main__":
     # matrices = ["brainpc2", "heart1", "lowThrust_7"]
     matrices = ["brainpc2"]
     for matrix in matrices:
-        # run_spmv(matrix)
+        run_spmv(matrix)
         run_spmm(matrix)
