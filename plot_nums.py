@@ -1,21 +1,24 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 
-def plot_matrix_timing(matrix, op):
-    df = pd.read_csv(f"timing_{matrix}_{op}.csv")
-    plt.figure(figsize=(8,6))
-    plt.plot(df["Percentage"], df["Time_ns"], marker="o", linestyle="-")
 
-    plt.title(f"Matrix Density vs Time ({matrix})")
-    plt.xlabel("Density (%)")
-    plt.ylabel("Time (ns)")
-    plt.gca().invert_xaxis()  # so 100% appears on the left
-    plt.grid(True)
-
-    # Show the plot
-    plt.savefig(f"{matrix}_{op}.pdf")
+def plot_all_metrics_spmv():
+    df = pd.read_csv("timing_brainpc2_spmv.csv")
+    plt.figure(figsize=(10,7))
+    for col in df.columns:
+        if col != "Percentage":
+            plt.plot(df["Percentage"], df[col], marker="o", linestyle="-", label=col)
+    plt.title("brainpc2_spmv: Percentage vs Metrics (nnz removed at end)")
+    plt.xlabel("Percentage")
+    plt.ylabel("Value (log scale)")
+    plt.yscale('log')
+    plt.gca().invert_xaxis()
+    plt.grid(True, which='both', linestyle='--', linewidth=0.5)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("brainpc2_spmv_metrics_consec.pdf")
 
 
 if __name__ == "__main__":
-    plot_matrix_timing("brainpc2", "spmm")
+    plot_all_metrics_spmv()
         

@@ -97,15 +97,16 @@ def execute_program(executable_name="spmv"):
         
         print(f"✓ Execution successful!")
         
-        # Extract timing information from output
-        timing_info = extract_timing(result.stdout)
-        if timing_info:
+        # Extract PAPI stats from output
+        stats = extract_timing(result.stdout)
+        if stats:
             print("\n" + "=" * 60)
-            print("TIMING RESULTS")
+            print("PAPI STATS")
             print("=" * 60)
-            print(f"Time: {timing_info:.6f} ns")
+            for k, v in stats.items():
+                print(f"{k}: {v}")
             print("=" * 60)
-            return timing_info
+            return stats
         return None
     except subprocess.CalledProcessError as e:
         print(f"✗ Execution failed:")
@@ -118,16 +119,18 @@ def execute_program(executable_name="spmv"):
         return None
 
 def extract_timing(output_text):
-    """Extract timing information from the program output."""
     try:
-        # Look for the median timing line in the output
+        # Look for the PAPI stats line in the output
         for line in output_text.split('\n'):
-            if "Time:" in line:
-                # Extract the time value
-                time_str = line.split(":")[-1].strip().split()[0]
-                return float(time_str)
+            if "L1_DCM:" in line and "L1_ICM:" in line:
+                # Extract all stats from the line
+                stats = {}
+                for stat in ["L1_DCM", "L1_ICM", "L2_DCM", "L2_ICM", "L1_TCM", "L2_TCM", "L3_TCM"]:
+                    part = line.split(f"{stat}:")[-1].split(",")[0].strip()
+                    stats[stat] = int(part)
+                return stats
         return None
-    except (ValueError, IndexError):
+    except Exception:
         return None
     
 def generate_spmm(csr_filename, matrix_filename, sparse_rows, sparse_cols, dense_cols, nnz, output_filename):
@@ -171,31 +174,52 @@ int main() {{
     double *csr_val = (double*)malloc({nnz}*sizeof(double));
     int *indices = (int*)malloc({nnz}*sizeof(int));
     int *indptr = (int*)malloc(({sparse_rows + 1}) * sizeof(int));
-    FILE *file1 = fopen("{csr_filename}", "r");
-    if (file1 == NULL) {{
-        perror("Error opening file1\\n");
-        exit(EXIT_FAILURE);
-    }}
-    FILE *file2 = fopen("Generated_dense_tensors/{matrix_filename}", "r");
-    if (file2 == NULL) {{
-        perror("Error opening file2\\n");
-        exit(EXIT_FAILURE);
-    }}
-    memset(x, 0, sizeof(double)*{sparse_cols*dense_cols});
-    memset(csr_val, 0, sizeof(double)*{nnz});
-    memset(indices, 0, sizeof(int)*{nnz});
-    memset(indptr, 0, sizeof(int)*({sparse_rows} + 1));
-    char c;
-    int x_size=0, val_size=0;
-    assert(fscanf(file1, "indptr=[%c", &c) == 1);
-    if (c != ']') {{
-        ungetc(c, file1);
-        assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+   
+    struct timespec t1, t2;
+    long long times[100];
+    for (int i = 0; i < 100; i++) {{
+        memset(y, 0, sizeof(double)*{sparse_rows*dense_cols});
+        FILE *file1 = fopen("{csr_filename}", "r");
+        if (file1 == NULL) {{
+            perror("Error opening file1\\n");
+            exit(EXIT_FAILURE);
+        }}
+        FILE *file2 = fopen("Generated_dense_tensors/{matrix_filename}", "r");
+        if (file2 == NULL) {{
+            perror("Error opening file2\\n");
+            exit(EXIT_FAILURE);
+        }}
+        memset(x, 0, sizeof(double)*{sparse_cols*dense_cols});
+        memset(csr_val, 0, sizeof(double)*{nnz});
+        memset(indices, 0, sizeof(int)*{nnz});
+        memset(indptr, 0, sizeof(int)*({sparse_rows} + 1));
+        char c;
+        int x_size=0, val_size=0;
+        assert(fscanf(file1, "indptr=[%c", &c) == 1);
+        if (c != ']') {{
+            ungetc(c, file1);
+            assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+            val_size++;
+            while (1) {{
+                assert(fscanf(file1, "%c", &c) == 1);
+                if (c == ',') {{
+                    assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+                    val_size++;
+                }} else if (c == ']') {{
+                    break;
+                }} else {{
+                    assert(0);
+                }}
+            }}
+        }}
+        assert(fscanf(file1, "%c", &c) == 1 && c == '\\n');
+        val_size=0;
+        assert(fscanf(file1, "indices=[%d", &indices[val_size]) == 1.0);
         val_size++;
         while (1) {{
             assert(fscanf(file1, "%c", &c) == 1);
             if (c == ',') {{
-                assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+                assert(fscanf(file1, "%d", &indices[val_size]) == 1.0);
                 val_size++;
             }} else if (c == ']') {{
                 break;
@@ -203,47 +227,27 @@ int main() {{
                 assert(0);
             }}
         }}
-    }}
-    assert(fscanf(file1, "%c", &c) == 1 && c == '\\n');
-    val_size=0;
-    assert(fscanf(file1, "indices=[%d", &indices[val_size]) == 1.0);
-    val_size++;
-    while (1) {{
-        assert(fscanf(file1, "%c", &c) == 1);
-        if (c == ',') {{
-            assert(fscanf(file1, "%d", &indices[val_size]) == 1.0);
-            val_size++;
-        }} else if (c == ']') {{
-            break;
-        }} else {{
-            assert(0);
+        if(fscanf(file1, "%c", &c));
+        assert(c=='\\n');
+        val_size=0;
+        assert(fscanf(file1, "data=[%lf", &csr_val[val_size]) == 1.0);
+        val_size++;
+        while (1) {{
+            assert(fscanf(file1, "%c", &c) == 1);
+            if (c == ',') {{
+                assert(fscanf(file1, "%lf", &csr_val[val_size]) == 1.0);
+                val_size++;
+            }} else if (c == ']') {{
+                break;
+            }} else {{
+                assert(0);
+            }}
         }}
-    }}
-    if(fscanf(file1, "%c", &c));
-    assert(c=='\\n');
-    val_size=0;
-    assert(fscanf(file1, "data=[%lf", &csr_val[val_size]) == 1.0);
-    val_size++;
-    while (1) {{
-        assert(fscanf(file1, "%c", &c) == 1);
-        if (c == ',') {{
-            assert(fscanf(file1, "%lf", &csr_val[val_size]) == 1.0);
-            val_size++;
-        }} else if (c == ']') {{
-            break;
-        }} else {{
-            assert(0);
+        fclose(file1);
+        while (x_size < {sparse_cols*dense_cols} && fscanf(file2, "%lf,", &x[x_size]) == 1) {{
+            x_size++;
         }}
-    }}
-    fclose(file1);
-    while (x_size < {sparse_cols*dense_cols} && fscanf(file2, "%lf,", &x[x_size]) == 1) {{
-        x_size++;
-    }}
-    fclose(file2);
-    struct timespec t1, t2;
-    long long times[100];
-    for (int i = 0; i < 100; i++) {{
-        memset(y, 0, sizeof(double)*{sparse_rows*dense_cols});
+        fclose(file2);
         if (PAPI_start(EventSet) != PAPI_OK) {{
             fprintf(stderr, "PAPI_start failed\\n");
             exit(1);
@@ -293,14 +297,14 @@ def generate_spmv(csr_filename, vector_filename, rows, cols, nnz, output_filenam
 #include <papi.h>
 
 void spmv_sparse(double *restrict y, const double *restrict csr_val, const int *restrict indices, const int *restrict indptr, const double *restrict x, const int rpntr_size) {{
-	double sum = 0;
+    double sum = 0;
     for (int i = 0; i < rpntr_size; i++) {{
         sum = 0;
-		for (int j = indptr[i]; j < indptr[i+1]; j++) {{
-			sum += csr_val[j] * x[indices[j]];
-		}}
+        for (int j = indptr[i]; j < indptr[i+1]; j++) {{
+            sum += csr_val[j] * x[indices[j]];
+        }}
         y[i] = sum;
-	}}
+    }}
 }}
 
 int main() {{
@@ -313,41 +317,68 @@ int main() {{
         fprintf(stderr, "PAPI_create_eventset failed\\n");
         exit(1);
     }}
-    int bla = PAPI_add_event(EventSet, PAPI_TOT_CYC);
-    if (bla != PAPI_OK) {{
-        fprintf(stderr, "PAPI_add_event failed with code %d\\n", bla);
-        exit(1);
+    int events[] = {{
+        PAPI_L1_DCM, PAPI_L1_ICM, PAPI_L2_DCM, PAPI_L2_ICM,
+        PAPI_L1_TCM, PAPI_L2_TCM, PAPI_L3_TCM
+    }};
+    int num_events = sizeof(events) / sizeof(events[0]);
+    for (int i=0; i<num_events; i++) {{
+        int bla = PAPI_add_event(EventSet, events[i]);
+        if (bla != PAPI_OK) {{
+            fprintf(stderr, "PAPI_add_event failed with code %d\\n", bla);
+            exit(1);
+        }}
     }}
     double *y = (double*)malloc({rows} * sizeof(double));
     double *x = (double*)malloc({cols} * sizeof(double));
     double *csr_val = (double*)malloc({nnz} * sizeof(double));
     int *indices = (int*)malloc({nnz} * sizeof(int));
     int *indptr = (int*)malloc(({rows} + 1) * sizeof(int));
-    FILE *file1 = fopen("{csr_filename}", "r");
-    if (file1 == NULL) {{
-        perror("Error opening file1");
-        exit(EXIT_FAILURE);
-    }}
-    FILE *file2 = fopen("Generated_dense_tensors/{vector_filename}", "r");
-    if (file2 == NULL) {{
-        perror("Error opening file2");
-        exit(EXIT_FAILURE);
-    }}
-    memset(x, 0, sizeof(double)*{cols});
-    memset(csr_val, 0, sizeof(double)*{nnz});
-    memset(indices, 0, sizeof(int)*{nnz});
-    memset(indptr, 0, sizeof(int)*({rows} + 1));
-    char c;
-    int x_size=0, val_size=0;
-    assert(fscanf(file1, "indptr=[%c", &c) == 1);
-    if (c != ']') {{
-        ungetc(c, file1);
-        assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+    struct timespec t1, t2;
+    long long times[100][num_events];
+    for (int i=0; i<100; i++) {{
+        memset(y, 0, sizeof(double)*{rows});
+        FILE *file1 = fopen("{csr_filename}", "r");
+        if (file1 == NULL) {{
+            perror("Error opening file1");
+            exit(EXIT_FAILURE);
+        }}
+        FILE *file2 = fopen("Generated_dense_tensors/{vector_filename}", "r");
+        if (file2 == NULL) {{
+            perror("Error opening file2");
+            exit(EXIT_FAILURE);
+        }}
+        memset(x, 0, sizeof(double)*{cols});
+        memset(csr_val, 0, sizeof(double)*{nnz});
+        memset(indices, 0, sizeof(int)*{nnz});
+        memset(indptr, 0, sizeof(int)*({rows} + 1));
+        char c;
+        int x_size=0, val_size=0;
+        assert(fscanf(file1, "indptr=[%c", &c) == 1);
+        if (c != ']') {{
+            ungetc(c, file1);
+            assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+            val_size++;
+            while (1) {{
+                assert(fscanf(file1, "%c", &c) == 1);
+                if (c == ',') {{
+                    assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+                    val_size++;
+                }} else if (c == ']') {{
+                    break;
+                }} else {{
+                    assert(0);
+                }}
+            }}
+        }}
+        assert(fscanf(file1, "%c", &c) == 1 && c == '\\n');
+        val_size=0;
+        assert(fscanf(file1, "indices=[%d", &indices[val_size]) == 1.0);
         val_size++;
         while (1) {{
             assert(fscanf(file1, "%c", &c) == 1);
             if (c == ',') {{
-                assert(fscanf(file1, "%d", &indptr[val_size]) == 1);
+                assert(fscanf(file1, "%d", &indices[val_size]) == 1.0);
                 val_size++;
             }} else if (c == ']') {{
                 break;
@@ -355,47 +386,27 @@ int main() {{
                 assert(0);
             }}
         }}
-    }}
-    assert(fscanf(file1, "%c", &c) == 1 && c == '\\n');
-    val_size=0;
-    assert(fscanf(file1, "indices=[%d", &indices[val_size]) == 1.0);
-    val_size++;
-    while (1) {{
-        assert(fscanf(file1, "%c", &c) == 1);
-        if (c == ',') {{
-            assert(fscanf(file1, "%d", &indices[val_size]) == 1.0);
-            val_size++;
-        }} else if (c == ']') {{
-            break;
-        }} else {{
-            assert(0);
+        if(fscanf(file1, "%c", &c));
+        assert(c=='\\n');
+        val_size=0;
+        assert(fscanf(file1, "data=[%lf", &csr_val[val_size]) == 1.0);
+        val_size++;
+        while (1) {{
+            assert(fscanf(file1, "%c", &c) == 1);
+            if (c == ',') {{
+                assert(fscanf(file1, "%lf", &csr_val[val_size]) == 1.0);
+                val_size++;
+            }} else if (c == ']') {{
+                break;
+            }} else {{
+                assert(0);
+            }}
         }}
-    }}
-    if(fscanf(file1, "%c", &c));
-    assert(c=='\\n');
-    val_size=0;
-    assert(fscanf(file1, "data=[%lf", &csr_val[val_size]) == 1.0);
-    val_size++;
-    while (1) {{
-        assert(fscanf(file1, "%c", &c) == 1);
-        if (c == ',') {{
-            assert(fscanf(file1, "%lf", &csr_val[val_size]) == 1.0);
-            val_size++;
-        }} else if (c == ']') {{
-            break;
-        }} else {{
-            assert(0);
+        fclose(file1);
+        while (x_size < {cols} && fscanf(file2, "%lf,", &x[x_size]) == 1) {{
+            x_size++;
         }}
-    }}
-    fclose(file1);
-    while (x_size < {cols} && fscanf(file2, "%lf,", &x[x_size]) == 1) {{
-        x_size++;
-    }}
-    fclose(file2);
-    struct timespec t1, t2;
-    long long times[100];
-    for (int i=0; i<100; i++) {{
-        memset(y, 0, sizeof(double)*{rows});
+        fclose(file2);
         if (PAPI_start(EventSet) != PAPI_OK) {{
             fprintf(stderr, "PAPI_start failed\\n");
             exit(1);
@@ -406,16 +417,8 @@ int main() {{
             exit(1);
         }}
     }}
-    for (int i=0; i<99; i++) {{
-        for (int j=i+1; j<100; j++) {{
-            if (times[j] < times[i]) {{
-                long long temp = times[i];
-                times[i] = times[j];
-                times[j] = temp;
-            }}
-        }}
-    }}
-    printf("Time: %.2lld ns\\n", times[50]);
+    printf("L1_DCM: %lld, L1_ICM: %lld, L2_DCM: %lld, L2_ICM: %lld, L1_TCM: %lld, L2_TCM: %lld, L3_TCM: %lld\\n",
+        times[50][0], times[50][1], times[50][2], times[50][3], times[50][4], times[50][5], times[50][6]);
     for (int i=0; i<{rows}; i++) {{
         printf("%.2f\\n", y[i]);
     }}
@@ -512,27 +515,28 @@ def run_spmm(matrix):
                 writer.writerow([percentage, f"{time:.6f}"])
 
 def run_spmv(matrix):
-    timing_results = {}
-    
-    timing_results[100] = csr_spmv(f"csr_files/{matrix}.csr")
-    
+    papi_results = {}
+    papi_keys = ["L1_DCM", "L1_ICM", "L2_DCM", "L2_ICM", "L1_TCM", "L2_TCM", "L3_TCM"]
+
+    papi_results[100] = csr_spmv(f"csr_files/{matrix}.csr")
+
     # Process reduced CSR files
     csr_files = glob.glob(f"csr_files/{matrix}_reduced_*pct.csr")
     for csr_file in csr_files:
         reduction_pct = csr_file.split("reduced_")[1].split("pct.csr")[0]
         percentage = 100 - int(reduction_pct)
-        timing_results[percentage] = csr_spmv(csr_file)
+        papi_results[percentage] = csr_spmv(csr_file)
 
     with open(f"timing_{matrix}_spmv.csv", "w", newline='') as csvfile:
         writer = csv.writer(csvfile)
-        writer.writerow(['Percentage', 'Time_ns'])
-        
+        writer.writerow(["Percentage"] + papi_keys)
+
         # Sort results by percentage (descending)
-        sorted_results = sorted(timing_results.items(), key=lambda x: x[0], reverse=True)
-        
-        for percentage, time in sorted_results:
-            if time is not False:
-                writer.writerow([percentage, f"{time:.6f}"])
+        sorted_results = sorted(papi_results.items(), key=lambda x: x[0], reverse=True)
+
+        for percentage, stats in sorted_results:
+            if stats and isinstance(stats, dict):
+                writer.writerow([percentage] + [stats.get(k, "") for k in papi_keys])
 
 
 if __name__ == "__main__":
@@ -540,4 +544,4 @@ if __name__ == "__main__":
     matrices = ["brainpc2"]
     for matrix in matrices:
         run_spmv(matrix)
-        run_spmm(matrix)
+        # run_spmm(matrix)
