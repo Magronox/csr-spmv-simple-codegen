@@ -1,0 +1,11 @@
+reduction,density,rows_with_nnz,avg_nnz_per_nonempty_row
+original,100,17378,12.174071
+random,90,17376,10.957930
+random,80,17370,9.743754
+random,70,17342,8.539557
+random,60,17273,7.348868
+random,50,17156,6.165831
+random,40,16909,5.004731
+random,30,16406,3.868646
+random,20,15098,2.802557
+random,10,11567,1.829083
