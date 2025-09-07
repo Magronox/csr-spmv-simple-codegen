@@ -26,12 +26,18 @@ def load_csr_file(filepath):
     data = parse_array(lines[2].strip(), "data", float)
     return indptr, indices, data
 
-def analyze_csr(indptr):
-    row_lengths = [indptr[i+1] - indptr[i] for i in range(len(indptr)-1)]
-    nonzero_rows = [l for l in row_lengths if l > 0]
-    num_rows = len(nonzero_rows)
-    avg_length = sum(nonzero_rows) / num_rows if num_rows > 0 else 0
-    return num_rows, avg_length
+def analyze_csr(indptr, indices):
+    spans = []
+    for i in range(len(indptr)-1):
+        start = indptr[i]
+        end = indptr[i+1]
+        if end > start:
+            row_indices = indices[start:end]
+            span = max(row_indices) - min(row_indices) if len(row_indices) > 1 else 0
+            spans.append(span)
+    num_rows = len(spans)
+    avg_span = sum(spans) / num_rows if num_rows > 0 else 0
+    return num_rows, avg_span
 
 def main():
     csr_dir = "csr_files"
@@ -59,7 +65,7 @@ def main():
         csv_path = os.path.join(results_dir, f"row_stats_{base}.csv")
         with open(csv_path, "w", newline="") as csvfile:
             writer = csv.writer(csvfile)
-            writer.writerow(["reduction", "density", "rows_with_nnz", "avg_nnz_per_nonempty_row"])
+            writer.writerow(["reduction", "density", "rows_with_nnz", "avg_nnz_span_per_nonempty_row"])
             for v in sorted(variants):
                 fname = os.path.basename(v)
                 # Parse reduction and density from filename, similar to eval.py
@@ -84,8 +90,8 @@ def main():
                 if reduction == "original":
                     density = 100
                 indptr, indices, data = load_csr_file(v)
-                num_rows, avg_length = analyze_csr(indptr)
-                writer.writerow([reduction, density, num_rows, f"{avg_length:.6f}"])
+                num_rows, avg_span = analyze_csr(indptr, indices)
+                writer.writerow([reduction, density, num_rows, f"{avg_span:.6f}"])
         print(f"Wrote: {csv_path}")
 
 if __name__ == "__main__":
